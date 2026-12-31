@@ -39,8 +39,11 @@ This sandbox had no net-snmp either. As in November, Amazon Linux 2023's own pac
 ### What was tested (2026-12-31)
 
 - 79 tests pass with ion-lan 0.3.0 from ion-lan-python#2 (226db74) and the simulator at its submodule's commit, 9245318, on Python 3.9.25, 3.11.15, 3.12.13 and 3.14.4, with none skipped: the 77 of 0.2.0, ported to ids, and the two new ones. They include the reader against the simulator (groups 1,1,1,2, a fault with its cause, demand management, local control, a regroup at runtime with its log message, a relay that stops answering, a HANblue® without a meter reading), the handler run as snmpd runs it, snmpd 5.9.3 with SNMPv2c, SNMPv3 SHA/AES and SHA-512/AES, SETs refused, `snmptranslate` reading the MIB, and the template's JavaScript under Node.js 24.24.0. ruff 0.17.6 is clean (`ruff check .`).
-- Before the change, the same 77 tests passed with ion-lan 0.2.0 from ion-lan-python's `main` (Python 3.11.15).
-- `pip install` of this package into an environment with ion-lan 0.2.0 stops with "Could not find a version that satisfies the requirement ion-lan<0.4,>=0.3".
+- The 79 also pass on Python 3.11.15 with the branch's later head, f79ce5f, and with ion-lan-python#3 (088fde0), which only changes ion-lan's messages and docs to the product names.
+- Before the change, the same 77 tests passed with ion-lan 0.2.0 from ion-lan-python's `main` (Python 3.11.15). The code of `main` with ion-lan 0.3.0 fails 26 of them.
+- `pip install` of this package into an environment with ion-lan 0.2.0 stops with "Could not find a version that satisfies the requirement ion-lan<0.4,>=0.3". PyPI has no package named `ion-lan` or `ion-snmp`, so pip can't take someone else's.
+- `mypy --strict src/ion_snmp` finds nothing new: its one error, in `__main__.py` (`exc_info`), is on `main` too.
+- By hand, as the README sets it up: the `ion-snmp` command under snmpd's `pass_persist`, with `--log-file`, a simulated relay grouped 1,1,2,2 and a simulated HANblue®, walked with `snmpwalk` and the MIB. It served `ionChannelName.1.3 = channel3`, `ionChannelGroup.1.3 = group2`, `ionRelayGroupName.1.2 = group2` and `ionRelayGroupChannels.1.2 = channel3,channel4`. After a regroup to 1,2,2,3, the group rows were `channel1`, `channel2,channel3` and `channel4`, and the log said `Relay 1 (Kitchen at 127.0.0.1): its relay groups changed: group1: channel1; group2: channel2, channel3; group3: channel4`.
 
 ### What wasn't tested
 
