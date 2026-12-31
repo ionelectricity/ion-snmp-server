@@ -1,6 +1,6 @@
 # iON devices over SNMP
 
-SNMP v2c and v3 for iON Circuits, the iON 4-Circuit Smart Relay, and the HANblue® meter reader, so that Zabbix, PRTG and other monitoring systems can read them. It runs on a Linux computer on the same network as the devices, next to net-snmp's `snmpd`, which handles the SNMP itself: versions, users, encryption and access control. snmpd hands every request for the iON objects to this package's handler, `ion-snmp`.
+SNMP v2c and v3 for iON Circuits (the iON 4-Circuit Smart Relay) and the HANblue® meter reader, so that Zabbix, PRTG and other monitoring systems can read them. It runs on a Linux computer on the same network as the devices, next to net-snmp's `snmpd`, which handles the SNMP itself: versions, users, encryption and access control. snmpd hands every request for the iON objects to this package's handler, `ion-snmp`.
 
 The handler reads the devices in the background with the ion-lan Python package, from [ion-lan-python](https://github.com/ionelectricity/ion-lan-python). By default it reads each relay every 5 seconds, the relay's event logs every 5 seconds and each HANblue® every 15 seconds. It answers snmpd from its latest readings, so a walk never waits for a device, and a device that stops answering doesn't hold up the others. Everything it serves is read only.
 
@@ -33,7 +33,7 @@ sudo python3 -m venv /opt/ion-snmp/venv
 sudo /opt/ion-snmp/venv/bin/pip install ./ion-lan-python ./ion-snmp-server
 ```
 
-The `snmp` package holds `snmpwalk`, for the check further down. Version 0.3 needs ion-lan 0.3, which names channels and relay groups by id. It is on the branch of [ion-lan-python#2](https://github.com/ionelectricity/ion-lan-python/pull/2) until that is merged, and then on `main`: leave out `-b marathon/open-github-issues-ion-lan-strings-python`. With an older ion-lan, pip refuses to install this package and says which version it needs.
+The `snmp` package holds `snmpwalk`, for the check further down. Version 0.3 needs ion-lan 0.3, which names channels and relay groups by id. It is on the branch of [ion-lan-python#2](https://github.com/ionelectricity/ion-lan-python/pull/2), which builds on #1, until both are merged into `main`; then leave out `-b marathon/open-github-issues-ion-lan-strings-python`. Install, and later upgrade, both packages from their folders in one pip command, as above, so that pip takes ion-lan from its folder and never looks for it on a package index.
 
 ## Configure the handler
 
@@ -226,7 +226,7 @@ The handler never writes to its standard output or error, which is where snmpd r
 
 ## From version 0.2
 
-Version 0.3 works with ion-lan 0.3, which names channels and relay groups by id, and uses the relay's December name, iON Circuits. The OIDs and the rows' indexes don't change. These values do:
+Version 0.3 works with ion-lan 0.3, which names channels and relay groups by id, and uses the relay's product name, iON Circuits. The OIDs and the rows' indexes don't change. These values do:
 
 | Object | 0.2 | 0.3 |
 | --- | --- | --- |
@@ -235,7 +235,7 @@ Version 0.3 works with ion-lan 0.3, which names channels and relay groups by id,
 | `ionRelayGroupName` | `Group 1` | `group1` |
 | `ionRelayGroupChannels` | `1,2,3` | `channel1,channel2,channel3` |
 
-Import the Zabbix template again: Zabbix updates the template of version 0.2 in place, now named *iON Circuits and HANblue® by SNMP*, and its items and triggers keep their keys. Their names take the ids at the next discovery, and the item *Relay …, channel1: Group* holds text, such as `group1`, instead of a number. In PRTG, convert the MIB again. The MIB's new revision, 202612310000Z, lists the changes. Nothing was released before, so nothing is kept for compatibility.
+Import the Zabbix template again when you upgrade the agent. Until you do, the old template's *Relay …, channel1: Group* items can't store the new text and show as not supported. The template's uuids and keys are those of 0.2, so the import should update the old template in place, now named *iON Circuits and HANblue® by SNMP*; this hasn't been tried in a running Zabbix yet. The items keep their keys and the triggers their uuids, their names take the ids at the next discovery, and the *…: Group* items hold text, such as `group1`, instead of a number. In PRTG, convert the MIB again. The MIB's new revision, 202612310000Z, lists the changes. Nothing was released before, so nothing is kept for compatibility.
 
 ## Tests
 
@@ -248,7 +248,7 @@ python3 -m venv .venv
 ION_LAN_SIMULATOR=../ion-lan-python/ion-lan-simulator/simulator/ion_sim.py .venv/bin/python -m pytest
 ```
 
-Once ion-lan-python#2 is merged, leave out `-b marathon/open-github-issues-ion-lan-strings-python`. Without `ION_LAN_SIMULATOR`, only the tests that need no device run. The test under snmpd needs net-snmp's `snmpd` and its command-line tools, the MIB's tests need `snmptranslate`, and the test of the template's JavaScript needs Node.js. Each of them is skipped when what it needs is missing.
+Once ion-lan-python#1 and #2 are merged, leave out `-b marathon/open-github-issues-ion-lan-strings-python`. Without `ION_LAN_SIMULATOR`, only the tests that need no device run. The test under snmpd needs net-snmp's `snmpd` and its command-line tools, the MIB's tests need `snmptranslate`, and the test of the template's JavaScript needs Node.js. Each of them is skipped when what it needs is missing.
 
 The MIB and the template are written from `src/ion_snmp/objects.py`. After a change there, write them again, and the tests check that the files in the repository are up to date:
 

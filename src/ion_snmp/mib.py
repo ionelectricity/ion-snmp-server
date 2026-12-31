@@ -43,7 +43,7 @@ REVISIONS = (
 )
 
 DESCRIPTION = (
-    "iON Circuits, the iON 4-Circuit Smart Relay, and the HANblue meter reader, as the ion-snmp agent serves them. "
+    "iON Circuits (the iON 4-Circuit Smart Relay) and the HANblue meter reader, as the ion-snmp agent serves them. "
     "The agent reads each device over the local network and answers from what it last read. Measurements are "
     "integers in fixed units, which each object's UNITS clause names. A value the device doesn't report has no "
     "instance, and a device that doesn't answer keeps its rows but loses its measurements. Channels and relay "

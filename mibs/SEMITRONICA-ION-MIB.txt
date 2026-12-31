@@ -19,7 +19,7 @@ semitronicaIonMIB MODULE-IDENTITY
         "Semitronica
         https://github.com/ionelectricity/ion-snmp-server/issues"
     DESCRIPTION
-        "iON Circuits, the iON 4-Circuit Smart Relay, and the HANblue
+        "iON Circuits (the iON 4-Circuit Smart Relay) and the HANblue
         meter reader, as the ion-snmp agent serves them. The agent
         reads each device over the local network and answers from what
         it last read. Measurements are integers in fixed units, which
