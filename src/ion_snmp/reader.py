@@ -39,8 +39,8 @@ EVENTS_RETRY = 60.0
 _CLOCK_EVENTS = (DeviceEventKind.CLOCK_CHANGED, DeviceEventKind.CLOCK_SYNCHRONIZED)
 
 # What the messages call each kind of device, before its section's number: "Relay 1 (Kitchen at 192.168.1.50)".
-RELAY = "Relay"
-HANBLUE = "HANblue®"
+_RELAY = "Relay"
+_HANBLUE = "HANblue®"
 
 Client = Union[AsyncSmartRelay, AsyncHANblue]
 
@@ -105,7 +105,7 @@ class Reader:
                         client_key=settings.client_key,
                     )
                 except (IonLanError, ValueError, TypeError) as exc:  # settings it can never work with
-                    self._failed(state, RELAY, exc)
+                    self._failed(state, _RELAY, exc)
                     continue
                 clients.append(relay)
                 tasks.append(self._spawn(f"relay {state.index}", self._follow_relay(state, relay)))
@@ -114,10 +114,10 @@ class Reader:
                 try:
                     hanblue = AsyncHANblue(hanblue_settings.address, port=hanblue_settings.port)
                 except (IonLanError, ValueError, TypeError) as exc:
-                    self._failed(meter, HANBLUE, exc)
+                    self._failed(meter, _HANBLUE, exc)
                     continue
                 clients.append(hanblue)
-                tasks.append(self._spawn(f"{HANBLUE} {meter.index}", self._follow_meter(meter, hanblue)))
+                tasks.append(self._spawn(f"{_HANBLUE} {meter.index}", self._follow_meter(meter, hanblue)))
             self._publish()
             await self._stopping.wait()
         finally:
@@ -149,15 +149,15 @@ class Reader:
                     refresh_info = False
                 reading = await relay.read()
             except IonLanError as exc:
-                self._failed(state, RELAY, exc)
+                self._failed(state, _RELAY, exc)
                 state.reading = None
                 refresh_info = True  # it may come back with other firmware
             else:
                 if state.groups and _layout(state.groups) != _layout(reading.groups):
-                    _LOGGER.info("%s: its relay groups changed: %s", _label(state, RELAY), _layout(reading.groups))
+                    _LOGGER.info("%s: its relay groups changed: %s", _label(state, _RELAY), _layout(reading.groups))
                 state.reading = reading
                 state.groups = reading.groups
-                self._answered(state, RELAY)
+                self._answered(state, _RELAY)
             self._publish()
             await asyncio.sleep(self.config.relay_interval)
 
@@ -170,11 +170,11 @@ class Reader:
             try:
                 async for event in relay.events(cursor, interval=self.config.events_interval):
                     cursor = event.cursor
-                    self._report(key, _label(state, RELAY), None)
+                    self._report(key, _label(state, _RELAY), None)
                     if self._count(state, event):
                         self._publish()
             except IonLanError as exc:
-                self._report(key, _label(state, RELAY), exc, "can't follow its events")
+                self._report(key, _label(state, _RELAY), exc, "can't follow its events")
             await asyncio.sleep(EVENTS_RETRY)
 
     def _count(self, state: RelayState, event: Any) -> bool:
@@ -200,20 +200,20 @@ class Reader:
             try:
                 reading = await hanblue.read()
             except IonLanError as exc:
-                self._failed(state, HANBLUE, exc)
+                self._failed(state, _HANBLUE, exc)
                 state.reading = None
             else:
                 state.reading = reading
                 state.phases = _merged(state.phases, (phase.phase for phase in reading.phases))
                 state.tariffs = _merged(state.tariffs, (tariff.tariff for tariff in reading.tariffs))
-                self._answered(state, HANBLUE)
+                self._answered(state, _HANBLUE)
                 try:  # every time: it says whether the HANblue® is connected to the cloud
                     state.info = await hanblue.info()
                 except IonLanError as exc:
-                    self._report(f"{HANBLUE} {state.index} status", _label(state, HANBLUE), exc,
+                    self._report(f"{_HANBLUE} {state.index} status", _label(state, _HANBLUE), exc,
                                  "can't read its status")
                 else:
-                    self._report(f"{HANBLUE} {state.index} status", _label(state, HANBLUE), None)
+                    self._report(f"{_HANBLUE} {state.index} status", _label(state, _HANBLUE), None)
             self._publish()
             await asyncio.sleep(self.config.hanblue_interval)
 

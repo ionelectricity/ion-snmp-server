@@ -235,7 +235,7 @@ def test_a_meter() -> None:
     assert read(view, "ionMeterTariffEnergyExported", 1, 3) == ("counter64", "0")
     assert read(view, "ionMeterTariffName", 1, 4) is None  # the meter reported three tariffs
 
-    # While the HANblue doesn't answer, the rows stay and the measurements go.
+    # While the HANblue® doesn't answer, the rows stay and the measurements go.
     silent = dataclasses.replace(meter(), reachable=False, reading=None)
     view = View(Snapshot(meters=[silent]))
     assert read(view, "ionMeterReachable", 1) == ("integer", "2")

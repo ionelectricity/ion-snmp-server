@@ -378,7 +378,8 @@ RELAY_GROUP_TABLE = Table(
 )
 
 
-# HANblue meter readers, and the phases and tariffs of the meters they read.
+# HANblue® meter readers, and the phases and tariffs of the meters they read. The descriptions are 7-bit ASCII,
+# as the MIB needs, so they write HANblue without its registered sign.
 
 
 class _PhaseRow(NamedTuple):

@@ -1,8 +1,12 @@
-"""The simulated devices from the ion-lan repository, for the tests that need one.
+"""The simulated devices of ion-lan-simulator, for the tests that need one.
 
-Those tests run only when ION_LAN_SIMULATOR names simulator/ion_sim.py in the ion-lan repository:
+Those tests run only when ION_LAN_SIMULATOR names simulator/ion_sim.py in ion-lan-simulator, which ion-lan-python
+has as a git submodule:
 
-    ION_LAN_SIMULATOR=../ion-lan/simulator/ion_sim.py python -m pytest
+    ION_LAN_SIMULATOR=../ion-lan-python/ion-lan-simulator/simulator/ion_sim.py python -m pytest
+
+The simulator's own test interface (/__sim/control) numbers channels and groups as the device does; what the agent
+serves names them by id.
 """
 
 from __future__ import annotations
@@ -68,7 +72,7 @@ def relay() -> Iterator[Simulator]:
 
 @pytest.fixture
 def grouped_relay() -> Iterator[Simulator]:
-    """A simulated relay whose channels 1 to 3 are group 1 (on) and channel 4 group 2 (off)."""
+    """A simulated relay whose channel1 to channel3 are group1 (on) and channel4 group2 (off)."""
     yield from _simulator("relay", "--refresh", "0.2", "--apply-delay", "0.2", "--groups", "1,1,1,2")
 
 
@@ -80,7 +84,7 @@ def locked_relay() -> Iterator[Simulator]:
 
 @pytest.fixture
 def hanblue() -> Iterator[Simulator]:
-    """A simulated HANblue on a three-phase meter, that reads the meter every second."""
+    """A simulated HANblue® on a three-phase meter, that reads the meter every second."""
     yield from _simulator("hanblue", "--refresh", "1")
 
 

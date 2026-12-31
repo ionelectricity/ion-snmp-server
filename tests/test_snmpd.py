@@ -182,7 +182,7 @@ class Agent:
 
 @pytest.fixture
 def agent(relay: Simulator, hanblue: Simulator, tmp_path: Path) -> Iterator[Agent]:
-    """snmpd with the handler, for a simulated relay and a simulated HANblue."""
+    """snmpd with the handler, for a simulated relay and a simulated HANblue®."""
     config = tmp_path / "ion-snmp.conf"
     config.write_text(
         f"[relay 1]\nname = Kitchen\naddress = 127.0.0.1\nport = {relay.port}\nhttps = off\n\n"
