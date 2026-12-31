@@ -48,7 +48,7 @@ def test_ping() -> None:
 def test_get() -> None:
     name = oid_text(oid("ionRelayName", 1))
     assert talk("get", name) == [name, "string", "Workshop"]
-    assert talk("get", oid_text(oid("ionRelayGroupName", 1, 2))) == ["NONE"]  # group 2 has no channels
+    assert talk("get", oid_text(oid("ionRelayGroupName", 1, 2))) == ["NONE"]  # group2 has no channels
     assert talk("get", oid_text(oid("ionRelayName"))) == ["NONE"]  # a column, not an instance
 
 

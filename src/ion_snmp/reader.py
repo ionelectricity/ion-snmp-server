@@ -1,8 +1,9 @@
 """Reading the devices in the background, so that snmpd's requests never wait for a device.
 
 A thread runs one asyncio loop. For each relay it reads the measurements every relay_interval seconds and follows
-the relay's event logs; for each HANblue it reads the meter every hanblue_interval seconds. After each reading it
-publishes a new View, and the pass_persist loop answers from the latest one.
+the relay's event logs; for each HANblue® it reads the meter every hanblue_interval seconds. After each reading it
+publishes a new View, and the pass_persist loop answers from the latest one. Its messages name channels and relay
+groups by id, as ion-lan does: channel1, group2.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from collections.abc import Awaitable, Iterable
+from collections.abc import Awaitable, Iterable, Mapping
 from typing import Any, Union
 
 from ion_lan import (
@@ -19,6 +20,7 @@ from ion_lan import (
     DeviceEvent,
     DeviceEventKind,
     EventCursor,
+    Group,
     IonLanError,
     PowerQualityEvent,
     RelayGroup,
@@ -35,6 +37,10 @@ _LOGGER = logging.getLogger(__name__)
 EVENTS_RETRY = 60.0
 
 _CLOCK_EVENTS = (DeviceEventKind.CLOCK_CHANGED, DeviceEventKind.CLOCK_SYNCHRONIZED)
+
+# What the messages call each kind of device, before its section's number: "Relay 1 (Kitchen at 192.168.1.50)".
+RELAY = "Relay"
+HANBLUE = "HANblue®"
 
 Client = Union[AsyncSmartRelay, AsyncHANblue]
 
@@ -99,7 +105,7 @@ class Reader:
                         client_key=settings.client_key,
                     )
                 except (IonLanError, ValueError, TypeError) as exc:  # settings it can never work with
-                    self._failed(state, "Relay", exc)
+                    self._failed(state, RELAY, exc)
                     continue
                 clients.append(relay)
                 tasks.append(self._spawn(f"relay {state.index}", self._follow_relay(state, relay)))
@@ -108,10 +114,10 @@ class Reader:
                 try:
                     hanblue = AsyncHANblue(hanblue_settings.address, port=hanblue_settings.port)
                 except (IonLanError, ValueError, TypeError) as exc:
-                    self._failed(meter, "HANblue", exc)
+                    self._failed(meter, HANBLUE, exc)
                     continue
                 clients.append(hanblue)
-                tasks.append(self._spawn(f"HANblue {meter.index}", self._follow_meter(meter, hanblue)))
+                tasks.append(self._spawn(f"{HANBLUE} {meter.index}", self._follow_meter(meter, hanblue)))
             self._publish()
             await self._stopping.wait()
         finally:
@@ -143,15 +149,15 @@ class Reader:
                     refresh_info = False
                 reading = await relay.read()
             except IonLanError as exc:
-                self._failed(state, "Relay", exc)
+                self._failed(state, RELAY, exc)
                 state.reading = None
                 refresh_info = True  # it may come back with other firmware
             else:
                 if state.groups and _layout(state.groups) != _layout(reading.groups):
-                    _LOGGER.info("%s: its relay groups changed: %s", _label(state, "Relay"), _layout(reading.groups))
+                    _LOGGER.info("%s: its relay groups changed: %s", _label(state, RELAY), _layout(reading.groups))
                 state.reading = reading
                 state.groups = reading.groups
-                self._answered(state, "Relay")
+                self._answered(state, RELAY)
             self._publish()
             await asyncio.sleep(self.config.relay_interval)
 
@@ -164,16 +170,16 @@ class Reader:
             try:
                 async for event in relay.events(cursor, interval=self.config.events_interval):
                     cursor = event.cursor
-                    self._report(key, _label(state, "Relay"), None)
+                    self._report(key, _label(state, RELAY), None)
                     if self._count(state, event):
                         self._publish()
             except IonLanError as exc:
-                self._report(key, _label(state, "Relay"), exc, "can't follow its events")
+                self._report(key, _label(state, RELAY), exc, "can't follow its events")
             await asyncio.sleep(EVENTS_RETRY)
 
     def _count(self, state: RelayState, event: Any) -> bool:
         if isinstance(event, PowerQualityEvent):
-            counts = state.voltage_events.get(event.channel)
+            counts = state.voltage_events.get(event.channel)  # by channel id
             if counts is None:
                 return False
             kind = event.kind.value  # VoltageEventCounts has a field for each kind
@@ -194,20 +200,20 @@ class Reader:
             try:
                 reading = await hanblue.read()
             except IonLanError as exc:
-                self._failed(state, "HANblue", exc)
+                self._failed(state, HANBLUE, exc)
                 state.reading = None
             else:
                 state.reading = reading
                 state.phases = _merged(state.phases, (phase.phase for phase in reading.phases))
                 state.tariffs = _merged(state.tariffs, (tariff.tariff for tariff in reading.tariffs))
-                self._answered(state, "HANblue")
-                try:  # every time: it says whether the HANblue is connected to the cloud
+                self._answered(state, HANBLUE)
+                try:  # every time: it says whether the HANblue® is connected to the cloud
                     state.info = await hanblue.info()
                 except IonLanError as exc:
-                    self._report(f"HANblue {state.index} status", _label(state, "HANblue"), exc,
+                    self._report(f"{HANBLUE} {state.index} status", _label(state, HANBLUE), exc,
                                  "can't read its status")
                 else:
-                    self._report(f"HANblue {state.index} status", _label(state, "HANblue"), None)
+                    self._report(f"{HANBLUE} {state.index} status", _label(state, HANBLUE), None)
             self._publish()
             await asyncio.sleep(self.config.hanblue_interval)
 
@@ -237,11 +243,10 @@ def _label(state: RelayState | MeterState, kind: str) -> str:
     return f"{kind} {state.index} ({state.name} at {state.address})"
 
 
-def _layout(groups: Iterable[RelayGroup]) -> str:
-    """Which channels are in which group, such as 'group 1: channels 1, 2, 3; group 2: channel 4'."""
+def _layout(groups: Mapping[Group, RelayGroup]) -> str:
+    """Which channels are in which group, by id, such as 'group1: channel1, channel2, channel3; group2: channel4'."""
     return "; ".join(
-        f"group {g.group}: channel{'s' if len(g.channels) > 1 else ''} {', '.join(map(str, g.channels))}"
-        for g in groups
+        f"{group.group.value}: {', '.join(channel.value for channel in group.channels)}" for group in groups.values()
     )
 
 

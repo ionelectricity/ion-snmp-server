@@ -150,7 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     requests = Requests(0)  # snmpd's requests, on stdin
     reader = Reader(config)
     reader.start()
-    _LOGGER.info("Started for %s and %s", _count(len(config.relays), "relay"), _count(len(config.hanblues), "HANblue"))
+    _LOGGER.info("Started for %s and %s", _count(len(config.relays), "relay"),
+                 _count(len(config.hanblues), "HANblue® meter reader"))
     try:
         serve(reader.view, requests, answers)
         _LOGGER.info("snmpd closed the pipe: stopping")

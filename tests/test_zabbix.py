@@ -106,7 +106,26 @@ def test_the_units_a_person_reads() -> None:
     assert "value_type" not in energy and energy["units"] == "Wh"  # unsigned, as Zabbix's default
     mode = by_key["ion.relay.group.mode[{#SNMPINDEX}]"]
     assert mode["valuemap"] == {"name": "SEMITRONICA-ION-MIB::ionRelayGroupMode"}
-    assert mode["name"] == "Relay {#DEVICE}, {#NAME}: Mode"
+    assert mode["name"] == "Relay {#DEVICE}, {#NAME}: Mode"  # {#NAME} is the group's id, such as group2
+    group = by_key["ion.channel.group[{#SNMPINDEX}]"]  # the id of the channel's group: text, kept when it changes
+    assert (group["value_type"], group["name"]) == ("CHAR", "Relay {#DEVICE}, {#NAME}: Group")
+    assert group["preprocessing"][1] == {"type": "DISCARD_UNCHANGED_HEARTBEAT", "parameters": ["1d"]}
+
+
+def test_names_zabbix_accepts() -> None:
+    template = _template()
+    # A template's technical name, which the trigger expressions name, takes letters, digits, spaces, dots, dashes
+    # and underscores only; the name Zabbix shows may hold the registered sign.
+    assert re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z ._-]*", template["template"]), template["template"]
+    assert (template["template"], template["name"]) == ("iON Circuits and HANblue by SNMP",
+                                                       "iON Circuits and HANblue® by SNMP")
+    parts = template["items"] + _prototypes(template)
+    assert {tag["tag"] for part in parts for tag in part["tags"]} == {"component", "relay", "hanblue"}
+    assert all(re.fullmatch(r"[0-9a-z_.]+(\[[^\]]*\])?", part["key"]) or part["key"].startswith("zabbix[")
+               for part in parts)
+    names = [rule["name"] for rule in template["discovery_rules"]] + [part["name"] for part in parts]
+    assert "HANblue® discovery" in names and "HANblue® {#NAME}: Energy imported" in names
+    assert not any("Smart Relay" in name or re.search(r"HANblue(?!®)", name) for name in names), names
 
 
 def test_triggers_and_value_maps_name_what_the_template_has() -> None:
@@ -142,15 +161,15 @@ def test_the_javascript_step_names_each_row_after_its_device() -> None:
     walked = [
         {"{#SNMPINDEX}": "1", "{#DEVICE}": "Kitchen"},
         {"{#SNMPINDEX}": "2", "{#DEVICE}": "Garage"},
-        {"{#SNMPINDEX}": "1.1", "{#NAME}": "Channel 1"},
-        {"{#SNMPINDEX}": "2.4", "{#NAME}": "N"},
-        {"{#SNMPINDEX}": "3.1", "{#NAME}": "L1"},  # a relay whose name the walk didn't get
+        {"{#SNMPINDEX}": "1.1", "{#NAME}": "channel1"},
+        {"{#SNMPINDEX}": "2.4", "{#NAME}": "channel4"},
+        {"{#SNMPINDEX}": "3.1", "{#NAME}": "channel1"},  # a relay whose name the walk didn't get
     ]
     # Zabbix runs the script as the body of a function of `value`.
     program = f"process.stdout.write((function (value) {{\n{script}\n}})({json.dumps(json.dumps(walked))}));"
     result = subprocess.run([node, "-e", program], capture_output=True, text=True, timeout=30, check=True)
     assert json.loads(result.stdout) == [
-        {"{#SNMPINDEX}": "1.1", "{#NAME}": "Channel 1", "{#DEVICE}": "Kitchen"},
-        {"{#SNMPINDEX}": "2.4", "{#NAME}": "N", "{#DEVICE}": "Garage"},
-        {"{#SNMPINDEX}": "3.1", "{#NAME}": "L1", "{#DEVICE}": "3"},
+        {"{#SNMPINDEX}": "1.1", "{#NAME}": "channel1", "{#DEVICE}": "Kitchen"},
+        {"{#SNMPINDEX}": "2.4", "{#NAME}": "channel4", "{#DEVICE}": "Garage"},
+        {"{#SNMPINDEX}": "3.1", "{#NAME}": "channel1", "{#DEVICE}": "3"},
     ]

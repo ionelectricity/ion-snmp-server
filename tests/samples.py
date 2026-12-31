@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
 from ion_lan import (
+    Channel,
     ChannelReading,
     HANblueInfo,
     MeterReading,
@@ -35,9 +37,10 @@ def oid(name: str, *index: int) -> Oid:
     raise KeyError(name)
 
 
-def channel(number: int, group: int, **values: Any) -> ChannelReading:
+def channel(channel: str, group: str, **values: Any) -> ChannelReading:
+    """A channel by id, such as channel("channel2", "group1")."""
     fields: dict[str, Any] = {
-        "channel": number, "group": group, "relay_on": True, "voltage": 230.5, "current": 4.25,
+        "channel": channel, "group": group, "relay_on": True, "voltage": 230.5, "current": 4.25,
         "active_power": 950.0, "apparent_power": 980.0, "power_factor": 0.97, "frequency": 50.012,
         "energy_imported": 125000.4, "energy_exported": 0.0, "voltage_thd": 0.031, "current_thd": 0.12,
     }
@@ -45,10 +48,16 @@ def channel(number: int, group: int, **values: Any) -> ChannelReading:
     return ChannelReading(**fields)
 
 
-def group(number: int, channels: tuple[int, ...], on: bool = True, mode: RelayMode = RelayMode.SCHEDULE,
+def group(group: str, channels: tuple[str, ...], on: bool = True, mode: RelayMode = RelayMode.SCHEDULE,
           cause: str | None = None) -> RelayGroup:
-    return RelayGroup(group=number, channels=channels, on=on, pending=None, mode=mode, mode_cause=cause,
+    """A relay group by id, with the ids of its channels: group("group1", ("channel1", "channel2"))."""
+    return RelayGroup(group=group, channels=channels, on=on, pending=None, mode=mode, mode_cause=cause,
                       mode_pending=None)
+
+
+def by_id(items: Iterable[Any], attribute: str) -> dict[Any, Any]:
+    """Channel readings or relay groups keyed by their ids, as a reading holds them."""
+    return {getattr(item, attribute): item for item in items}
 
 
 def relay_info(serial: str = "SIM00001") -> RelayInfo:
@@ -58,37 +67,38 @@ def relay_info(serial: str = "SIM00001") -> RelayInfo:
 
 def relay_reading(channels: tuple[ChannelReading, ...], groups: tuple[RelayGroup, ...]) -> RelayReading:
     return RelayReading(
-        time=NOW, stale=False, channels=channels, groups=groups,
+        time=NOW, stale=False, channels=by_id(channels, "channel"), groups=by_id(groups, "group"),
         active_power=sum(c.active_power for c in channels), energy_imported=sum(c.energy_imported for c in channels),
         energy_exported=sum(c.energy_exported for c in channels),
     )
 
 
 def grouped_relay() -> RelayState:
-    """Channels 1 and 2 are group 1, on its schedule; channel 2 exports. Channel 3 is group 3, which a protection
-    tripped and opened. Channel 4 is group 4, under demand management."""
+    """channel1 and channel2 are group1, on its schedule; channel2 exports. channel3 is group3, which a protection
+    tripped and opened. channel4 is group4, under demand management. group2 has no channels."""
     channels = (
-        channel(1, 1),
-        channel(2, 1, active_power=-812.0, power_factor=-0.97, energy_exported=64000.0),
-        channel(3, 3, relay_on=False, current=0.0, active_power=0.0, power_factor=0.0),
-        channel(4, 4),
+        channel("channel1", "group1"),
+        channel("channel2", "group1", active_power=-812.0, power_factor=-0.97, energy_exported=64000.0),
+        channel("channel3", "group3", relay_on=False, current=0.0, active_power=0.0, power_factor=0.0),
+        channel("channel4", "group4"),
     )
     groups = (
-        group(1, (1, 2)),
-        group(3, (3,), on=False, mode=RelayMode.FAULT, cause="overvoltage"),
-        group(4, (4,), mode=RelayMode.MANAGED, cause="demandcontrol"),
+        group("group1", ("channel1", "channel2")),
+        group("group3", ("channel3",), on=False, mode=RelayMode.FAULT, cause="overvoltage"),
+        group("group4", ("channel4",), mode=RelayMode.MANAGED, cause="demandcontrol"),
     )
     reading = relay_reading(channels, groups)
     return RelayState(index=1, name="Workshop", address="192.168.1.50", reachable=True, info=relay_info(),
-                      reading=reading, groups=groups)
+                      reading=reading, groups=reading.groups)
 
 
 def one_group_relay() -> RelayState:
-    """Every channel in group 2, switched by hand on the panel."""
-    channels = tuple(channel(n, 2) for n in (1, 2, 3, 4))
-    groups = (group(2, (1, 2, 3, 4), mode=RelayMode.LOCAL_CONTROL),)
+    """Every channel in group2, switched by hand on the panel."""
+    channels = tuple(channel(c, "group2") for c in Channel)
+    groups = (group("group2", tuple(Channel), mode=RelayMode.LOCAL_CONTROL),)
+    reading = relay_reading(channels, groups)
     return RelayState(index=2, name="Plant room", address="192.168.1.51", reachable=True,
-                      info=relay_info("SIM00002"), reading=relay_reading(channels, groups), groups=groups)
+                      info=relay_info("SIM00002"), reading=reading, groups=reading.groups)
 
 
 def meter() -> MeterState:

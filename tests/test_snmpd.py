@@ -232,8 +232,10 @@ def test_snmpv2c_and_snmpv3_managers_read_the_devices(agent: Agent) -> None:
     assert kind == "Gauge32" and int(millivolts) > 0
     assert found[oid_text(oid("ionChannelEnergyImported", 1, 1))][0] == "Counter64"
     assert found[oid_text(oid("ionChannelDips", 1, 1))] == ("Counter32", "0")
-    assert found[oid_text(oid("ionChannelGroup", 1, 4))] == ("Gauge32", "4")  # each channel is a group of its own
-    assert found[oid_text(oid("ionRelayGroupChannels", 1, 4))] == ("STRING", "4")
+    assert found[oid_text(oid("ionChannelName", 1, 4))] == ("STRING", "channel4")
+    assert found[oid_text(oid("ionChannelGroup", 1, 4))] == ("STRING", "group4")  # each channel is a group of its own
+    assert found[oid_text(oid("ionRelayGroupName", 1, 4))] == ("STRING", "group4")
+    assert found[oid_text(oid("ionRelayGroupChannels", 1, 4))] == ("STRING", "channel4")
     assert found[oid_text(oid("ionRelayGroupMode", 1, 1))] == ("INTEGER", "1")  # schedule
     assert found[oid_text(oid("ionRelayGroupModeCause", 1, 1))] == ("STRING", "")
     assert {"STRING", "INTEGER", "Gauge32", "Counter32", "Counter64"} <= {kind for kind, _ in found.values()}
@@ -253,7 +255,7 @@ def test_snmpv2c_and_snmpv3_managers_read_the_devices(agent: Agent) -> None:
 
     agent.stop()
     log = agent.handler_log.read_text(encoding="utf-8")
-    assert "Started for 1 relay and 1 HANblue" in log and "Traceback" not in log, agent.logs()
+    assert "Started for 1 relay and 1 HANblue® meter reader" in log and "Traceback" not in log, agent.logs()
 
 
 @pytest.mark.skipif(not SHA512, reason="this snmpd is older than net-snmp 5.8, which brought SHA-512")

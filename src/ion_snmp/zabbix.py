@@ -20,7 +20,10 @@ from . import __version__
 from .objects import AGENT, SCALARS, TABLES, Column, Oid, Table, column_oid, table_oid
 
 FORMAT_VERSION = "7.0"
-TEMPLATE = "iON Smart Relay and HANblue by SNMP"
+# The template's technical name, which trigger expressions name, takes only letters, digits, spaces, dots, dashes and
+# underscores, so the registered sign is only in the name Zabbix shows.
+TEMPLATE = "iON Circuits and HANblue by SNMP"
+TEMPLATE_NAME = "iON Circuits and HANblue® by SNMP"
 MIB = "SEMITRONICA-ION-MIB"
 # Zabbix's own UPS templates are in Templates/Power. With the uuid Zabbix gives that group, an import joins it rather
 # than making a second group of the same name.
@@ -251,19 +254,20 @@ def _parent(table: Table) -> Table | None:
     return parent
 
 
-_DEVICES = {"ion.relay": "Relay", "ion.meter": "HANblue"}  # what a person calls each device
+# What a person calls each device, and the name of the tag that names it on each of its items.
+_DEVICES = {"ion.relay": ("Relay", "relay"), "ion.meter": ("HANblue®", "hanblue")}
 _DISCOVERIES = {
     "ionRelayTable": "Relay discovery",
     "ionChannelTable": "Relay channel discovery",
     "ionRelayGroupTable": "Relay group discovery",
-    "ionMeterTable": "HANblue discovery",
+    "ionMeterTable": "HANblue® discovery",
     "ionMeterPhaseTable": "Meter phase discovery",
     "ionMeterTariffTable": "Meter tariff discovery",
 }
 
 
-def _device(table: Table) -> str:
-    """'Relay' or 'HANblue': what a row of the table is, or is part of."""
+def _device(table: Table) -> tuple[str, str]:
+    """('Relay', 'relay') or ('HANblue®', 'hanblue'): what a row of the table is, or is part of, and its tag."""
     return _DEVICES[table_key(_parent(table) or table)]
 
 
@@ -313,7 +317,7 @@ def _prototype(table: Table, column: Column) -> Document:
     """One column, for each row the table's discovery rule finds."""
     words = _own_words(_prefix(table), column)
     key = f"{_key(table_key(table), words)}[{{#SNMPINDEX}}]"
-    device = _device(table)
+    device, tag = _device(table)
     subject = f"{device} {{#NAME}}" if _parent(table) is None else f"{device} {{#DEVICE}}, {{#NAME}}"
     walk_value = {
         "type": "SNMP_WALK_VALUE",
@@ -334,7 +338,7 @@ def _prototype(table: Table, column: Column) -> Document:
         master_item={"key": _walk_key(table)},
         tags=[
             {"tag": "component", "value": table_key(table).split(".")[-1]},
-            {"tag": device.lower(), "value": "{#NAME}" if _parent(table) is None else "{#DEVICE}"},
+            {"tag": tag, "value": "{#NAME}" if _parent(table) is None else "{#DEVICE}"},
         ],
         trigger_prototypes=_triggers(column, key, subject),
     )
@@ -368,8 +372,8 @@ _TRIGGERS = {
     ],
     "ionMeterReachable": [(
         "last({item})=2", "Not answering", "WARNING",
-        "The agent's last reading of the HANblue got no meter reading. Check that the HANblue is on the network "
-        "and on the meter's customer port, and its address in the agent's configuration.",
+        "The agent's last reading of the HANblue® got no meter reading. Check that the HANblue® is on the "
+        "network and on the meter's customer port, and its address in the agent's configuration.",
     )],
     "ionMeterSupplyOn": [(
         "last({item})=2", "Supply is cut off", "HIGH",
@@ -455,16 +459,17 @@ def _valuemaps() -> list[Document]:
 # The template.
 
 _DESCRIPTION = f"""\
-The iON Smart Relays and HANblue meter readers that an ion-snmp agent reads. Link this template to the host that \
-runs snmpd with ion-snmp, and give that host an SNMP interface (SNMPv2c or SNMPv3).
+The iON Circuits relays and HANblue® meter readers that an ion-snmp agent reads. Link this template to the host \
+that runs snmpd with ion-snmp, and give that host an SNMP interface (SNMPv2c or SNMPv3).
 
 Zabbix walks each of the agent's tables every {{$ION.INTERVAL}}. From the walks it discovers the relays with their \
-channels and relay groups, and the HANblue meter readers with their meters' phases and tariffs.
+channels and relay groups, named by id (channel1, group2), and the HANblue® meter readers with their meters' \
+phases and tariffs.
 
 MIBs used:
 {MIB}
 
-Written by ion-snmp {__version__} (python -m ion_snmp.zabbix). Setup: https://github.com/ionelectricity/ion-snmp
+Written by ion-snmp {__version__} (python -m ion_snmp.zabbix). Setup: https://github.com/ionelectricity/ion-snmp-server
 """
 
 _MACROS = (
@@ -484,7 +489,7 @@ def template() -> Document:
                 _fields(
                     uuid=stable_uuid("template"),
                     template=TEMPLATE,
-                    name=TEMPLATE,
+                    name=TEMPLATE_NAME,
                     description=_DESCRIPTION,
                     vendor={"name": "Semitrónica", "version": __version__},
                     groups=[{"name": GROUP["name"]}],

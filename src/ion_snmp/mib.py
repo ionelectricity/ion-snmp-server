@@ -3,7 +3,7 @@
     python -m ion_snmp.mib > mibs/SEMITRONICA-ION-MIB.txt
 
 A test checks that the file in the repository is what this writes. MIB files are 7-bit ASCII, so the company's
-name is written without its accent.
+name is written without its accent, and HANblue without its registered sign.
 """
 
 from __future__ import annotations
@@ -30,29 +30,36 @@ from .objects import (
 
 MODULE = "SEMITRONICA-ION-MIB"
 
-# Change both when the objects change, and describe the change in REVISIONS. Nothing was released before this
-# revision, so it is the first: the objects moved from the documentation enterprise number to Semitronica's own, and
-# relay groups replaced the relay's variants and the channels' modes.
-LAST_UPDATED = "202611300000Z"
-REVISIONS = (("202611300000Z", "The first version."),)
+# Change both when the objects change, and describe the change in REVISIONS, the newest first. Nothing has been
+# released yet, so objects change in place. 202611300000Z was the first version: the objects moved from the
+# documentation enterprise number to Semitronica's own, and relay groups replaced the relay's variants and the
+# channels' modes. 202612310000Z names channels and relay groups by id, as ion-lan 0.3 does (ion-lan#7).
+LAST_UPDATED = "202612310000Z"
+REVISIONS = (
+    ("202612310000Z", "Channels and relay groups are named by id, as in ion-lan 0.3: ionChannelName and "
+     "ionRelayGroupName hold ids such as channel1 and group2, ionRelayGroupChannels lists ids, and ionChannelGroup "
+     "is the id of the channel's group, a DisplayString instead of a number. The relay is named iON Circuits."),
+    ("202611300000Z", "The first version."),
+)
 
 DESCRIPTION = (
-    "The iON Smart Relay and the HANblue meter reader, as the ion-snmp agent serves them. The agent reads each "
-    "device over the local network and answers from what it last read. Measurements are integers in fixed units, "
-    "which each object's UNITS clause names. A value the device doesn't report has no instance, and a device that "
-    "doesn't answer keeps its rows but loses its measurements."
+    "iON Circuits, the iON 4-Circuit Smart Relay, and the HANblue meter reader, as the ion-snmp agent serves them. "
+    "The agent reads each device over the local network and answers from what it last read. Measurements are "
+    "integers in fixed units, which each object's UNITS clause names. A value the device doesn't report has no "
+    "instance, and a device that doesn't answer keeps its rows but loses its measurements. Channels and relay "
+    "groups are named by id, channel1 to channel4 and group1 to group4; a row's index is the number in its id."
 )
 
 # Conformance groups, named ...ObjectsGroup so that they don't read as the relay's own groups.
 GROUPS = (
     ("ionAgentObjectsGroup", "The agent's own objects.", None),
-    ("ionRelayObjectsGroup", "The iON Smart Relays, their channels and their relay groups.",
+    ("ionRelayObjectsGroup", "The iON Circuits relays, their channels and their relay groups.",
      (RELAY_TABLE, CHANNEL_TABLE, RELAY_GROUP_TABLE)),
     ("ionMeterObjectsGroup", "The HANblue meter readers, and the phases and tariffs of their meters.",
      (METER_TABLE, PHASE_TABLE, TARIFF_TABLE)),
 )
 _TITLES = {  # a comment above each table
-    RELAY_TABLE.name: "iON Smart Relays",
+    RELAY_TABLE.name: "iON Circuits relays",
     CHANNEL_TABLE.name: "The relays' channels",
     RELAY_GROUP_TABLE.name: "The relays' relay groups",
     METER_TABLE.name: "HANblue meter readers, and the meters they read",
@@ -188,7 +195,7 @@ semitronicaIonMIB MODULE-IDENTITY
     ORGANIZATION "Semitronica - Tecnologias em Microelectronica, Lda."
     CONTACT-INFO
         "Semitronica
-        https://github.com/ionelectricity/ion-snmp/issues"
+        https://github.com/ionelectricity/ion-snmp-server/issues"
     DESCRIPTION
 {_quoted(DESCRIPTION)}
 {revisions}
@@ -215,7 +222,7 @@ ionAgent OBJECT IDENTIFIER ::= {{ ionObjects 1 }}"""
         "ionCompliance MODULE-COMPLIANCE",
         "    STATUS      current",
         "    DESCRIPTION",
-        _quoted("An agent that serves the iON Smart Relay and HANblue objects."),
+        _quoted("An agent that serves the iON Circuits and HANblue objects."),
         "    MODULE",
         "        MANDATORY-GROUPS {",
         textwrap.fill(", ".join(name for name, _, _ in GROUPS), width=72, initial_indent=" " * 12,
