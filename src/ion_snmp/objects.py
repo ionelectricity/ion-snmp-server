@@ -249,9 +249,9 @@ def _group_rows(snapshot: Snapshot) -> Iterator[tuple[Oid, _GroupRow]]:
 
 
 def _frequency(reading: RelayReading) -> float | None:
-    """The supply's frequency, which each channel measures: the first channel's, channel1."""
-    first = next(iter(reading.channels.values()), None)
-    return None if first is None else first.frequency
+    """The supply's frequency, which each channel measures: channel1's."""
+    channel1 = reading.channels.get(Channel.CHANNEL1)
+    return None if channel1 is None else channel1.frequency
 
 
 def _group_state(value: Callable[[RelayGroup], Any]) -> Callable[[_GroupRow], Any]:

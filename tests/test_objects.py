@@ -190,23 +190,53 @@ def test_a_relay_that_regrouped() -> None:
     assert read(view, "ionChannelGroup", 1, 4) == ("string", "group2")
 
 
+def _column(view: View, name: str) -> dict[tuple[int, int], str]:
+    """Every instance of a column of the channel or the group table, by (relay, row), as text."""
+    prefix = oid(name)
+    found = {}
+    for instance in view.instances:
+        if instance.oid[: len(prefix)] == prefix:
+            assert instance.type == "string", (name, instance)
+            relay, row = instance.oid[len(prefix):]
+            found[relay, row] = instance.value
+    return found
+
+
 def test_values_name_channels_and_groups_by_id() -> None:
     """ion-lan#7: a value that names a channel or a relay group is its id, never a number. Only the rows' indexes,
     which SNMP needs, are numbers: the number in the id."""
     view = View(snapshot())
-    ids = re.compile(r"(channel[1-4]|group[1-4])(,channel[1-4])*")
-    checked = 0
-    for name, row in (("ionChannelName", "channel"), ("ionChannelGroup", None), ("ionRelayGroupName", "group"),
-                      ("ionRelayGroupChannels", None)):
-        prefix = oid(name)
-        for instance in view.instances:
-            if instance.oid[: len(prefix)] != prefix:
-                continue
-            assert instance.type == "string" and ids.fullmatch(instance.value), (name, instance)
-            if row is not None:  # the row's index is the number in the id it names
-                assert instance.value == f"{row}{instance.oid[-1]}", (name, instance)
-            checked += 1
-    assert checked == 8 + 8 + 4 + 4  # relays 1 and 2: four channels each; three groups and one group
+    channel_names, groups_of_channels = _column(view, "ionChannelName"), _column(view, "ionChannelGroup")
+    group_names, channels_of_groups = _column(view, "ionRelayGroupName"), _column(view, "ionRelayGroupChannels")
+    # Relays 1 and 2 have four channels each; relay 1 has three groups and relay 2 one. Relay 3 has none.
+    assert (len(channel_names), len(groups_of_channels), len(group_names), len(channels_of_groups)) == (8, 8, 4, 4)
+    for (relay, row), value in channel_names.items():
+        assert value == f"channel{row}", (relay, row, value)
+    for (relay, row), value in group_names.items():
+        assert value == f"group{row}", (relay, row, value)
+    for (relay, row), value in groups_of_channels.items():
+        assert re.fullmatch(r"group[1-4]", value), (relay, row, value)
+        # The channel's group has a row, at the number in its id, which lists the channel.
+        group_row = int(value[len("group"):])
+        assert channel_names[relay, row] in channels_of_groups[relay, group_row].split(","), (relay, row, value)
+    for (relay, row), value in channels_of_groups.items():
+        assert re.fullmatch(r"channel[1-4](,channel[1-4])*", value), (relay, row, value)
+        for channel in value.split(","):  # and each channel it lists is in this group
+            assert groups_of_channels[relay, int(channel[len("channel"):])] == group_names[relay, row]
+
+
+def test_the_frequency_is_channel1s() -> None:
+    """The relay's frequency is channel1's, by id, whatever the order of the reading's mapping."""
+    relay = grouped_relay()
+    assert relay.reading is not None
+    channels = [
+        dataclasses.replace(c, frequency=49.98 if c.channel == "channel1" else 50.2)
+        for c in reversed(list(relay.reading.channels.values()))
+    ]
+    reading = dataclasses.replace(relay.reading, channels=by_id(channels, "channel"))
+    assert next(iter(reading.channels)) == "channel4"
+    view = View(Snapshot(relays=[dataclasses.replace(relay, reading=reading)]))
+    assert read(view, "ionRelayFrequency", 1) == ("gauge", "49980")
 
 
 def test_a_meter() -> None:
