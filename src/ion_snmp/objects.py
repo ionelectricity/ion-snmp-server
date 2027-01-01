@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import bisect
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Callable, NamedTuple
 
-from ion_lan import ChannelReading, PhaseReading, RelayGroup, RelayMode, TariffReading
+from ion_lan import Channel, ChannelReading, Group, PhaseReading, RelayGroup, RelayMode, RelayReading, TariffReading
 
 from . import __version__
-from .state import CHANNELS, MeterState, RelayState, Snapshot, VoltageEventCounts
+from .state import CHANNEL_ROWS, CHANNELS, GROUP_ROWS, MeterState, RelayState, Snapshot, VoltageEventCounts
 
 # Semitrónica's Private Enterprise Number, registered with IANA (https://www.iana.org/assignments/enterprise-numbers/).
 # The MIB and the Zabbix template are written from it: write them again after a change here.
@@ -184,7 +184,8 @@ def _var_hours(number: int, name: str, what: str, value: Callable[[Any], float |
                   lambda row: counter64(value(row)), units="varh", display=("varh", None))
 
 
-# Relays, their channels and their relay groups.
+# Relays, their channels and their relay groups. Channels and groups are named by id, channel1 or group2, in every
+# value; only the rows' indexes are numbers, as SNMP needs (see state.CHANNEL_ROWS).
 
 # The MIB's numbers for each mode, fixed here rather than taken from the order of RelayMode, so that a new mode in
 # ion-lan can't renumber them. A mode missing here reads as unknown.
@@ -203,15 +204,15 @@ _MODE_NUMBERS = {mode: number for _, number, mode in _GROUP_MODES}
 
 class _ChannelRow(NamedTuple):
     relay: RelayState
-    number: int
-    group: int | None
+    channel: Channel
+    group: Group | None
     reading: ChannelReading | None
     events: VoltageEventCounts
 
 
 class _GroupRow(NamedTuple):
     relay: RelayState
-    group: RelayGroup  # its number and channels, which stay while the relay doesn't answer
+    group: RelayGroup  # its id and channels, which stay while the relay doesn't answer
     reading: RelayGroup | None  # its state, from the current reading
 
 
@@ -220,8 +221,8 @@ def _relay_rows(snapshot: Snapshot) -> Iterator[tuple[Oid, RelayState]]:
         yield (relay.index,), relay
 
 
-def _groups(relay: RelayState) -> tuple[RelayGroup, ...]:
-    """The relay's groups: those of its reading, or those it last reported while it doesn't answer."""
+def _groups(relay: RelayState) -> Mapping[Group, RelayGroup]:
+    """The relay's groups by id: those of its reading, or those it last reported while it doesn't answer."""
     return relay.reading.groups if relay.reading is not None else relay.groups
 
 
@@ -230,19 +231,27 @@ def _channel_rows(snapshot: Snapshot) -> Iterator[tuple[Oid, _ChannelRow]]:
     for relay in snapshot.relays:
         if relay.info is None:
             continue
-        for number in CHANNELS:
-            reading = relay.reading.channel(number) if relay.reading is not None else None
+        for channel in CHANNELS:
+            reading = relay.reading.channels.get(channel) if relay.reading is not None else None
             group = reading.group if reading is not None else next(
-                (g.group for g in relay.groups if number in g.channels), None
+                (g.group for g in relay.groups.values() if channel in g.channels), None
             )
-            yield (relay.index, number), _ChannelRow(relay, number, group, reading, relay.voltage_events[number])
+            row = _ChannelRow(relay, channel, group, reading, relay.voltage_events[channel])
+            yield (relay.index, CHANNEL_ROWS[channel]), row
 
 
 def _group_rows(snapshot: Snapshot) -> Iterator[tuple[Oid, _GroupRow]]:
     """A row for each group that exists, once the relay has reported its groups; their state needs a reading."""
     for relay in snapshot.relays:
-        for group in _groups(relay):
-            yield (relay.index, group.group), _GroupRow(relay, group, group if relay.reading is not None else None)
+        for group in _groups(relay).values():
+            row = _GroupRow(relay, group, group if relay.reading is not None else None)
+            yield (relay.index, GROUP_ROWS[group.group]), row
+
+
+def _frequency(reading: RelayReading) -> float | None:
+    """The supply's frequency, which each channel measures: channel1's."""
+    channel1 = reading.channels.get(Channel.CHANNEL1)
+    return None if channel1 is None else channel1.frequency
 
 
 def _group_state(value: Callable[[RelayGroup], Any]) -> Callable[[_GroupRow], Any]:
@@ -258,7 +267,8 @@ RELAY_TABLE = Table(
     number=2,
     name="ionRelayTable",
     entry="ionRelayEntry",
-    description="The iON Smart Relays the agent follows: one row for each [relay N] section of its configuration.",
+    description="The iON Circuits relays the agent follows: one row for each [relay N] section of its "
+    "configuration.",
     indexes=(Column(1, "ionRelayIndex", "Unsigned32", "N in the section [relay N] of the agent's configuration.",
                     range="1..65535"),),
     columns=(
@@ -283,7 +293,7 @@ RELAY_TABLE = Table(
         _watt_hours(11, "ionRelayEnergyExported", "The energy the relay's channels exported, summed",
                     _from_reading("energy_exported")),
         _millihertz(12, "ionRelayFrequency", "The frequency of the supply",
-                    lambda r: None if r.reading is None else r.reading.channels[0].frequency),
+                    lambda r: None if r.reading is None else _frequency(r.reading)),
         _count(13, "ionRelayPowerUps", "The number of times the relay started since the agent started.",
                lambda r: r.power_ups),
         _count(14, "ionRelayClockChanges", "The number of times the relay's clock was set or synchronized since "
@@ -296,13 +306,16 @@ CHANNEL_TABLE = Table(
     number=3,
     name="ionChannelTable",
     entry="ionChannelEntry",
-    description="The four channels of each relay the agent has reached, with their measurements.",
+    description="The four channels of each relay the agent has reached, channel1 to channel4, with their "
+    "measurements. A row's index is the number in the channel's id, which ionChannelName holds.",
     parent_index=RELAY_TABLE.indexes[0],
-    indexes=(Column(1, "ionChannelIndex", "Unsigned32", "The channel's number, 1 to 4.", range="1..4"),),
+    indexes=(Column(1, "ionChannelIndex", "Unsigned32", "The number in the channel's id: 1 for channel1 to 4 for "
+                    "channel4.", range="1..4"),),
     columns=(
-        _text(2, "ionChannelName", "The channel's name: Channel 1 to Channel 4.", lambda row: f"Channel {row.number}"),
-        Column(3, "ionChannelGroup", "Unsigned32", "The relay group the channel is in, as in ionRelayGroupTable. "
-               "It stays while the relay doesn't answer.", lambda row: row.group, range="1..4"),
+        _text(2, "ionChannelName", "The channel's id: channel1 to channel4.", lambda row: row.channel.value),
+        _text(3, "ionChannelGroup", "The id of the relay group the channel is in, group1 to group4, as "
+              "ionRelayGroupName gives it. It stays while the relay doesn't answer.",
+              lambda row: None if row.group is None else row.group.value),
         _truth(4, "ionChannelRelayOn", "Whether the channel's relay is closed, so that power flows.",
                _from_reading("relay_on")),
         _millivolts(5, "ionChannelVoltage", "The channel's RMS voltage", _from_reading("voltage")),
@@ -334,15 +347,17 @@ RELAY_GROUP_TABLE = Table(
     entry="ionRelayGroupEntry",
     description="The relay groups of each relay. A relay switches its channels in groups: each channel is in one "
     "group, the channels of a group switch together, and each group has one mode. A group exists while a channel "
-    "is in it, so a relay has one to four. An installer sets the groups up; when they change, rows come and go. A "
-    "row stays while its relay doesn't answer; its state then has no instances.",
+    "is in it, so a relay has one to four, group1 to group4. An installer sets the groups up; when they change, "
+    "rows come and go. A row stays while its relay doesn't answer; its state then has no instances. A row's index "
+    "is the number in the group's id, which ionRelayGroupName holds.",
     parent_index=RELAY_TABLE.indexes[0],
-    indexes=(Column(1, "ionRelayGroupIndex", "Unsigned32", "The group's number, 1 to 4.", range="1..4"),),
+    indexes=(Column(1, "ionRelayGroupIndex", "Unsigned32", "The number in the group's id: 1 for group1 to 4 for "
+                    "group4.", range="1..4"),),
     columns=(
-        _text(2, "ionRelayGroupName", "The group's name: Group 1 to Group 4.",
-              lambda row: f"Group {row.group.group}"),
-        _text(3, "ionRelayGroupChannels", "The channels in the group, in order and separated by commas, such as "
-              "1,2,3.", lambda row: ",".join(str(channel) for channel in row.group.channels)),
+        _text(2, "ionRelayGroupName", "The group's id: group1 to group4.", lambda row: row.group.group.value),
+        _text(3, "ionRelayGroupChannels", "The ids of the channels in the group, in order and separated by commas, "
+              "such as channel1,channel2,channel3.",
+              lambda row: ",".join(channel.value for channel in row.group.channels)),
         _truth(4, "ionRelayGroupOn", "Whether the group's relays are on (closed), as the relay reports them.",
                _group_state(lambda group: group.on)),
         Column(5, "ionRelayGroupMode", "INTEGER", "What drives the group: its schedule (schedule), switch commands "
@@ -363,7 +378,8 @@ RELAY_GROUP_TABLE = Table(
 )
 
 
-# HANblue meter readers, and the phases and tariffs of the meters they read.
+# HANblue® meter readers, and the phases and tariffs of the meters they read. The descriptions are 7-bit ASCII,
+# as the MIB needs, so they write HANblue without its registered sign.
 
 
 class _PhaseRow(NamedTuple):

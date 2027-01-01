@@ -149,5 +149,5 @@ def test_answers_from_the_devices(relay: Simulator, hanblue: Simulator, tmp_path
     finally:
         handler.kill()
     text = log.read_text(encoding="utf-8")
-    assert "Started for 1 relay and 1 HANblue" in text and "snmpd closed the pipe" in text
+    assert "Started for 1 relay and 1 HANblue® meter reader" in text and "snmpd closed the pipe" in text
     assert "Traceback" not in text

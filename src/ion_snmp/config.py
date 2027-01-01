@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass
 
 RELAY_MIN_INTERVAL = 3.0  # the relay refreshes its measurements every 3 seconds
-HANBLUE_MIN_INTERVAL = 10.0  # the HANblue reads the meter at most every 10 seconds
+HANBLUE_MIN_INTERVAL = 10.0  # the HANblue® reads the meter at most every 10 seconds
 EVENTS_MIN_INTERVAL = 3.0
 
 

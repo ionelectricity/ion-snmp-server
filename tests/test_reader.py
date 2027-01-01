@@ -65,13 +65,27 @@ def test_relays_and_a_hanblue(relay: Simulator, grouped_relay: Simulator, hanblu
         assert value(reader, "ionRelayControllerVersion", 1) == "1.4.2"
         assert 220_000 < int(value(reader, "ionChannelVoltage", 1, 1) or 0) < 240_000
         assert int(value(reader, "ionChannelActivePower", 1, 2) or 0) < 0  # the simulated inverter exports
-        assert value(reader, "ionChannelRelayOn", 1, 3) == "2"  # channel 3's relay is off
-        assert [value(reader, "ionChannelGroup", 1, n) for n in (1, 2, 3, 4)] == ["1", "2", "3", "4"]
-        assert [value(reader, "ionRelayGroupChannels", 1, n) for n in (1, 2, 3, 4)] == ["1", "2", "3", "4"]
+        assert value(reader, "ionChannelRelayOn", 1, 3) == "2"  # channel3's relay is off
+        assert [value(reader, "ionChannelName", 1, n) for n in (1, 2, 3, 4)] == [
+            "channel1", "channel2", "channel3", "channel4",
+        ]
+        assert [value(reader, "ionChannelGroup", 1, n) for n in (1, 2, 3, 4)] == [
+            "group1", "group2", "group3", "group4",
+        ]
+        assert [value(reader, "ionRelayGroupName", 1, n) for n in (1, 2, 3, 4)] == [
+            "group1", "group2", "group3", "group4",
+        ]
+        assert [value(reader, "ionRelayGroupChannels", 1, n) for n in (1, 2, 3, 4)] == [
+            "channel1", "channel2", "channel3", "channel4",
+        ]
         assert value(reader, "ionRelayGroupMode", 1, 1) == "1"  # schedule
 
-        assert [value(reader, "ionChannelGroup", 2, n) for n in (1, 2, 3, 4)] == ["1", "1", "1", "2"]
-        assert [value(reader, "ionRelayGroupChannels", 2, n) for n in (1, 2, 3, 4)] == ["1,2,3", "4", None, None]
+        assert [value(reader, "ionChannelGroup", 2, n) for n in (1, 2, 3, 4)] == [
+            "group1", "group1", "group1", "group2",
+        ]
+        assert [value(reader, "ionRelayGroupChannels", 2, n) for n in (1, 2, 3, 4)] == [
+            "channel1,channel2,channel3", "channel4", None, None,
+        ]
         assert [value(reader, "ionRelayGroupOn", 2, n) for n in (1, 2)] == ["1", "2"]
 
         assert value(reader, "ionMeterDeviceId", 1) == "sim-hanblue-0001"
@@ -101,16 +115,21 @@ def test_relay_groups_follow_the_relay(grouped_relay: Simulator, caplog: pytest.
         assert value(reader, "ionRelayGroupLocked", 1, 1) == "1"
         assert value(reader, "ionRelayGroupModeCause", 1, 1) == ""
 
-        grouped_relay.control({"groups": [1, 2, 2, 3]})
-        wait_for(lambda: value(reader, "ionRelayGroupChannels", 1, 3) == "4")
-        assert [value(reader, "ionRelayGroupChannels", 1, n) for n in (1, 2, 3)] == ["1", "2,3", "4"]
-        assert [value(reader, "ionChannelGroup", 1, n) for n in (1, 2, 3, 4)] == ["1", "2", "2", "3"]
+        grouped_relay.control({"groups": [1, 2, 2, 3]})  # the simulator's own test interface numbers them
+        wait_for(lambda: value(reader, "ionRelayGroupChannels", 1, 3) == "channel4")
+        assert [value(reader, "ionRelayGroupChannels", 1, n) for n in (1, 2, 3)] == [
+            "channel1", "channel2,channel3", "channel4",
+        ]
+        assert [value(reader, "ionChannelGroup", 1, n) for n in (1, 2, 3, 4)] == [
+            "group1", "group2", "group2", "group3",
+        ]
         grouped_relay.stop()
         wait_for(lambda: value(reader, "ionRelayReachable", 1) == "2")
-        assert value(reader, "ionRelayGroupChannels", 1, 2) == "2,3"  # the rows stay
+        assert value(reader, "ionRelayGroupChannels", 1, 2) == "channel2,channel3"  # the rows stay
+        assert value(reader, "ionChannelGroup", 1, 3) == "group2"
         assert value(reader, "ionRelayGroupMode", 1, 2) is None  # but not the state
-    assert ("Relay 1 (Relay 1 at 127.0.0.1): its relay groups changed: group 1: channel 1; group 2: channels 2, 3; "
-            "group 3: channel 4") in caplog.messages
+    assert ("Relay 1 (Relay 1 at 127.0.0.1): its relay groups changed: group1: channel1; group2: channel2, channel3; "
+            "group3: channel4") in caplog.messages
 
 
 def test_events_are_counted(relay: Simulator) -> None:
@@ -158,7 +177,7 @@ def test_a_relay_that_stops_answering(relay: Simulator) -> None:
         relay.stop()
         wait_for(lambda: value(reader, "ionRelayReachable", 1) == "2")
         assert value(reader, "ionChannelVoltage", 1, 1) is None
-        assert value(reader, "ionChannelName", 1, 1) == "Channel 1"
+        assert value(reader, "ionChannelName", 1, 1) == "channel1"
 
 
 def test_relays_the_agent_cant_reach(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -177,7 +196,8 @@ def test_relays_the_agent_cant_reach(tmp_path: Path, caplog: pytest.LogCaptureFi
     assert any(w.startswith("Relay 2 (Relay 2 at 127.0.0.1): ") for w in warnings)
 
 
-def test_a_hanblue_without_a_meter_reading_yet(hanblue: Simulator) -> None:
+def test_a_hanblue_without_a_meter_reading_yet(hanblue: Simulator, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="ion_snmp")
     hanblue.control({"snapshot": {}})
     with reading(hanblues=(hanblue_settings(hanblue.port),)) as reader:
         wait_for(lambda: value(reader, "ionMeterReachable", 1) == "2")
@@ -190,3 +210,6 @@ def test_a_hanblue_without_a_meter_reading_yet(hanblue: Simulator) -> None:
         wait_for(lambda: value(reader, "ionMeterReachable", 1) == "2")
         assert value(reader, "ionMeterPhaseName", 1, 3) == "L3"  # the rows stay
         assert value(reader, "ionMeterPhaseVoltage", 1, 3) is None
+    warnings = warnings_from_the_agent(caplog)
+    assert warnings and all(w.startswith("HANblue® 1 (Main meter at 127.0.0.1): ") for w in warnings), warnings
+    assert "HANblue® 1 (Main meter at 127.0.0.1): answers again" in caplog.messages

@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ion-snmp"
-version = "0.2.0"
-description = "SNMP for the iON Smart Relay and the HANblue: a net-snmp pass_persist handler, its MIB and a Zabbix template"
+version = "0.3.0"
+description = "SNMP for iON Circuits (iON 4-Circuit Smart Relay) and the HANblue® meter reader: a net-snmp pass_persist handler, its MIB and a Zabbix template"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
-dependencies = ["ion-lan>=0.2,<0.3"]
+dependencies = ["ion-lan>=0.3,<0.4"]
 optional-dependencies = { test = ["pytest>=7", "pyyaml>=6"] }
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -23,7 +23,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ionelectricity/ion-snmp"
+Source = "https://github.com/ionelectricity/ion-snmp-server"
+Issues = "https://github.com/ionelectricity/ion-snmp-server/issues"
 
 [project.scripts]
 ion-snmp = "ion_snmp.__main__:main"

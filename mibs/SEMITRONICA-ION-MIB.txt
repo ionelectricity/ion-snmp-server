@@ -13,19 +13,29 @@ IMPORTS
         FROM SNMPv2-CONF;
 
 semitronicaIonMIB MODULE-IDENTITY
-    LAST-UPDATED "202611300000Z"
+    LAST-UPDATED "202612310000Z"
     ORGANIZATION "Semitronica - Tecnologias em Microelectronica, Lda."
     CONTACT-INFO
         "Semitronica
-        https://github.com/ionelectricity/ion-snmp/issues"
+        https://github.com/ionelectricity/ion-snmp-server/issues"
     DESCRIPTION
-        "The iON Smart Relay and the HANblue meter reader, as the
-        ion-snmp agent serves them. The agent reads each device over
-        the local network and answers from what it last read.
-        Measurements are integers in fixed units, which each object's
-        UNITS clause names. A value the device doesn't report has no
-        instance, and a device that doesn't answer keeps its rows but
-        loses its measurements."
+        "iON Circuits (the iON 4-Circuit Smart Relay) and the HANblue
+        meter reader, as the ion-snmp agent serves them. The agent
+        reads each device over the local network and answers from what
+        it last read. Measurements are integers in fixed units, which
+        each object's UNITS clause names. A value the device doesn't
+        report has no instance, and a device that doesn't answer keeps
+        its rows but loses its measurements. Channels and relay groups
+        are named by id, channel1 to channel4 and group1 to group4; a
+        row's index is the number in its id."
+    REVISION    "202612310000Z"
+    DESCRIPTION
+        "Channels and relay groups are named by id, as in ion-lan 0.3:
+        ionChannelName and ionRelayGroupName hold ids such as channel1
+        and group2, ionRelayGroupChannels lists ids, and
+        ionChannelGroup is the id of the channel's group, a
+        DisplayString instead of a number. The relay is named iON
+        Circuits."
     REVISION    "202611300000Z"
     DESCRIPTION
         "The first version."
@@ -51,15 +61,15 @@ ionAgentVersion OBJECT-TYPE
         "The version of the ion-snmp agent."
     ::= { ionAgent 1 }
 
--- iON Smart Relays
+-- iON Circuits relays
 
 ionRelayTable OBJECT-TYPE
     SYNTAX      SEQUENCE OF IonRelayEntry
     MAX-ACCESS  not-accessible
     STATUS      current
     DESCRIPTION
-        "The iON Smart Relays the agent follows: one row for each [relay
-        N] section of its configuration."
+        "The iON Circuits relays the agent follows: one row for each
+        [relay N] section of its configuration."
     ::= { ionObjects 2 }
 
 ionRelayEntry OBJECT-TYPE
@@ -222,8 +232,9 @@ ionChannelTable OBJECT-TYPE
     MAX-ACCESS  not-accessible
     STATUS      current
     DESCRIPTION
-        "The four channels of each relay the agent has reached, with
-        their measurements."
+        "The four channels of each relay the agent has reached, channel1
+        to channel4, with their measurements. A row's index is the
+        number in the channel's id, which ionChannelName holds."
     ::= { ionObjects 3 }
 
 ionChannelEntry OBJECT-TYPE
@@ -238,7 +249,7 @@ ionChannelEntry OBJECT-TYPE
 IonChannelEntry ::= SEQUENCE {
     ionChannelIndex                Unsigned32,
     ionChannelName                 DisplayString,
-    ionChannelGroup                Unsigned32,
+    ionChannelGroup                DisplayString,
     ionChannelRelayOn              TruthValue,
     ionChannelVoltage              Gauge32,
     ionChannelCurrent              Gauge32,
@@ -261,7 +272,8 @@ ionChannelIndex OBJECT-TYPE
     MAX-ACCESS  not-accessible
     STATUS      current
     DESCRIPTION
-        "The channel's number, 1 to 4."
+        "The number in the channel's id: 1 for channel1 to 4 for
+        channel4."
     ::= { ionChannelEntry 1 }
 
 ionChannelName OBJECT-TYPE
@@ -269,16 +281,17 @@ ionChannelName OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "The channel's name: Channel 1 to Channel 4."
+        "The channel's id: channel1 to channel4."
     ::= { ionChannelEntry 2 }
 
 ionChannelGroup OBJECT-TYPE
-    SYNTAX      Unsigned32 (1..4)
+    SYNTAX      DisplayString (SIZE (0..255))
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "The relay group the channel is in, as in ionRelayGroupTable. It
-        stays while the relay doesn't answer."
+        "The id of the relay group the channel is in, group1 to group4,
+        as ionRelayGroupName gives it. It stays while the relay doesn't
+        answer."
     ::= { ionChannelEntry 3 }
 
 ionChannelRelayOn OBJECT-TYPE
@@ -431,10 +444,11 @@ ionRelayGroupTable OBJECT-TYPE
         "The relay groups of each relay. A relay switches its channels
         in groups: each channel is in one group, the channels of a
         group switch together, and each group has one mode. A group
-        exists while a channel is in it, so a relay has one to four. An
-        installer sets the groups up; when they change, rows come and
-        go. A row stays while its relay doesn't answer; its state then
-        has no instances."
+        exists while a channel is in it, so a relay has one to four,
+        group1 to group4. An installer sets the groups up; when they
+        change, rows come and go. A row stays while its relay doesn't
+        answer; its state then has no instances. A row's index is the
+        number in the group's id, which ionRelayGroupName holds."
     ::= { ionObjects 4 }
 
 ionRelayGroupEntry OBJECT-TYPE
@@ -461,7 +475,7 @@ ionRelayGroupIndex OBJECT-TYPE
     MAX-ACCESS  not-accessible
     STATUS      current
     DESCRIPTION
-        "The group's number, 1 to 4."
+        "The number in the group's id: 1 for group1 to 4 for group4."
     ::= { ionRelayGroupEntry 1 }
 
 ionRelayGroupName OBJECT-TYPE
@@ -469,7 +483,7 @@ ionRelayGroupName OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "The group's name: Group 1 to Group 4."
+        "The group's id: group1 to group4."
     ::= { ionRelayGroupEntry 2 }
 
 ionRelayGroupChannels OBJECT-TYPE
@@ -477,8 +491,8 @@ ionRelayGroupChannels OBJECT-TYPE
     MAX-ACCESS  read-only
     STATUS      current
     DESCRIPTION
-        "The channels in the group, in order and separated by commas,
-        such as 1,2,3."
+        "The ids of the channels in the group, in order and separated by
+        commas, such as channel1,channel2,channel3."
     ::= { ionRelayGroupEntry 3 }
 
 ionRelayGroupOn OBJECT-TYPE
@@ -906,7 +920,7 @@ ionMeterTariffEnergyExported OBJECT-TYPE
 ionCompliance MODULE-COMPLIANCE
     STATUS      current
     DESCRIPTION
-        "An agent that serves the iON Smart Relay and HANblue objects."
+        "An agent that serves the iON Circuits and HANblue objects."
     MODULE
         MANDATORY-GROUPS {
             ionAgentObjectsGroup, ionRelayObjectsGroup,
@@ -942,7 +956,7 @@ ionRelayObjectsGroup OBJECT-GROUP
     }
     STATUS      current
     DESCRIPTION
-        "The iON Smart Relays, their channels and their relay groups."
+        "The iON Circuits relays, their channels and their relay groups."
     ::= { ionGroups 2 }
 
 ionMeterObjectsGroup OBJECT-GROUP

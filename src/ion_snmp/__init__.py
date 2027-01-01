@@ -1,3 +1,4 @@
-"""SNMP for the iON Smart Relay and the HANblue: a net-snmp pass_persist handler, its MIB and a Zabbix template."""
+"""SNMP for iON Circuits (iON 4-Circuit Smart Relay) and the HANblue® meter reader: a net-snmp pass_persist handler,
+its MIB and a Zabbix template."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 
-from ion_lan import RelayMode
+from ion_lan import Channel, RelayMode
 
 from ion_snmp import __version__
 from ion_snmp.objects import (
@@ -22,7 +23,7 @@ from ion_snmp.objects import (
 )
 from ion_snmp.state import RelayState, Snapshot
 
-from .samples import group, grouped_relay, meter, oid, snapshot
+from .samples import by_id, group, grouped_relay, meter, oid, snapshot
 
 
 def read(view: View, name: str, *index: int) -> tuple[str, str] | None:
@@ -65,8 +66,8 @@ def test_a_relay() -> None:
     assert read(view, "ionRelayFrequency", 1) == ("gauge", "50012")  # mHz
     assert read(view, "ionRelayPowerUps", 1) == ("counter", "0")
 
-    assert read(view, "ionChannelName", 1, 1) == ("string", "Channel 1")
-    assert read(view, "ionChannelGroup", 1, 1) == ("gauge", "1")
+    assert read(view, "ionChannelName", 1, 1) == ("string", "channel1")
+    assert read(view, "ionChannelGroup", 1, 1) == ("string", "group1")
     assert read(view, "ionChannelRelayOn", 1, 1) == ("integer", "1")
     assert read(view, "ionChannelVoltage", 1, 1) == ("gauge", "230500")  # mV
     assert read(view, "ionChannelCurrent", 1, 1) == ("gauge", "4250")  # mA
@@ -78,26 +79,33 @@ def test_a_relay() -> None:
     assert read(view, "ionChannelCurrentThd", 1, 1) == ("gauge", "1200")  # 12 %
     assert read(view, "ionChannelDips", 1, 1) == ("counter", "0")
 
-    # Channel 2 exports; channel 3 is off, in group 3.
+    # channel2 exports; channel3 is off, in group3.
     assert read(view, "ionChannelActivePower", 1, 2) == ("integer", "-812")
     assert read(view, "ionChannelPowerFactor", 1, 2) == ("integer", "-970")
     assert read(view, "ionChannelEnergyExported", 1, 2) == ("counter64", "64000")
     assert read(view, "ionChannelRelayOn", 1, 3) == ("integer", "2")
-    assert [read(view, "ionChannelGroup", 1, n) for n in (2, 3, 4)] == [("gauge", "1"), ("gauge", "3"), ("gauge", "4")]
+    assert [read(view, "ionChannelGroup", 1, n) for n in (2, 3, 4)] == [
+        ("string", "group1"), ("string", "group3"), ("string", "group4"),
+    ]
+    assert [read(view, "ionChannelName", 1, n) for n in (2, 3, 4)] == [
+        ("string", "channel2"), ("string", "channel3"), ("string", "channel4"),
+    ]
     assert read(view, "ionChannelName", 1, 5) is None
 
 
 def test_relay_groups() -> None:
     view = View(snapshot())
-    # Group 1: channels 1 and 2, on its schedule. Group 2 has no channels, so it has no row.
-    assert read(view, "ionRelayGroupName", 1, 1) == ("string", "Group 1")
-    assert read(view, "ionRelayGroupChannels", 1, 1) == ("string", "1,2")
+    # group1: channel1 and channel2, on its schedule. group2 has no channels, so it has no row.
+    assert read(view, "ionRelayGroupName", 1, 1) == ("string", "group1")
+    assert read(view, "ionRelayGroupChannels", 1, 1) == ("string", "channel1,channel2")
     assert read(view, "ionRelayGroupOn", 1, 1) == ("integer", "1")
     assert read(view, "ionRelayGroupMode", 1, 1) == ("integer", "1")  # schedule
     assert read(view, "ionRelayGroupModeCause", 1, 1) == ("string", "")
     assert read(view, "ionRelayGroupLocked", 1, 1) == ("integer", "2")
     assert read(view, "ionRelayGroupName", 1, 2) is None
-    # Group 3: a protection tripped. Group 4: demand management.
+    # group3: a protection tripped. group4: demand management. Each row's index is the number in its id.
+    assert read(view, "ionRelayGroupName", 1, 3) == ("string", "group3")
+    assert read(view, "ionRelayGroupChannels", 1, 3) == ("string", "channel3")
     assert read(view, "ionRelayGroupOn", 1, 3) == ("integer", "2")
     assert read(view, "ionRelayGroupMode", 1, 3) == ("integer", "7")  # fault
     assert read(view, "ionRelayGroupModeCause", 1, 3) == ("string", "overvoltage")
@@ -105,11 +113,14 @@ def test_relay_groups() -> None:
     assert read(view, "ionRelayGroupMode", 1, 4) == ("integer", "3")  # managed
     assert read(view, "ionRelayGroupModeCause", 1, 4) == ("string", "demandcontrol")
     assert read(view, "ionRelayGroupLocked", 1, 4) == ("integer", "2")
-    # The second relay: one group of all four channels, switched by hand on the panel.
-    assert read(view, "ionRelayGroupChannels", 2, 2) == ("string", "1,2,3,4")
+    assert read(view, "ionRelayGroupName", 1, 4) == ("string", "group4")
+    # The second relay: one group of all four channels, group2, switched by hand on the panel.
+    assert read(view, "ionRelayGroupName", 2, 1) is None
+    assert read(view, "ionRelayGroupName", 2, 2) == ("string", "group2")
+    assert read(view, "ionRelayGroupChannels", 2, 2) == ("string", "channel1,channel2,channel3,channel4")
     assert read(view, "ionRelayGroupMode", 2, 2) == ("integer", "5")  # localControl
     assert read(view, "ionRelayGroupLocked", 2, 2) == ("integer", "1")
-    assert [read(view, "ionChannelGroup", 2, n) for n in (1, 2, 3, 4)] == [("gauge", "2")] * 4
+    assert [read(view, "ionChannelGroup", 2, n) for n in (1, 2, 3, 4)] == [("string", "group2")] * 4
     assert read(view, "ionRelayGroupName", 3, 1) is None  # a relay the agent has never reached has no groups
 
 
@@ -123,9 +134,9 @@ def test_every_mode_has_its_number() -> None:
     assert relay.reading is not None
     served = {}
     for mode in RelayMode:
-        groups = (dataclasses.replace(relay.groups[0], mode=mode),)
+        groups = {"group1": dataclasses.replace(relay.groups["group1"], mode=mode)}
         reading = dataclasses.replace(relay.reading, groups=groups)
-        view = View(Snapshot(relays=[dataclasses.replace(relay, reading=reading, groups=groups)]))
+        view = View(Snapshot(relays=[dataclasses.replace(relay, reading=reading, groups=reading.groups)]))
         served[mode] = read(view, "ionRelayGroupMode", 1, 1)
     assert served[RelayMode.UNKNOWN] == ("integer", "8")
     assert sorted(served.values()) == [("integer", str(n)) for n in range(1, 9)]  # each mode a number of its own
@@ -147,32 +158,85 @@ def test_a_relay_the_agent_has_never_reached() -> None:
 
 def test_a_relay_that_stopped_answering() -> None:
     relay = dataclasses.replace(grouped_relay(), reachable=False, reading=None)
-    relay.voltage_events[2].dip = 3
+    relay.voltage_events[Channel.CHANNEL2].dip = 3
     view = View(Snapshot(relays=[relay]))
     assert read(view, "ionRelayReachable", 1) == ("integer", "2")
     assert read(view, "ionRelaySerialNumber", 1) == ("string", "SIM00001")  # what the agent knows stays
-    assert read(view, "ionChannelName", 1, 2) == ("string", "Channel 2")
-    assert read(view, "ionChannelGroup", 1, 3) == ("gauge", "3")
+    assert read(view, "ionChannelName", 1, 2) == ("string", "channel2")
+    assert read(view, "ionChannelGroup", 1, 3) == ("string", "group3")  # from the groups it last reported
     assert read(view, "ionChannelDips", 1, 2) == ("counter", "3")
     for name in ("ionChannelVoltage", "ionChannelRelayOn"):
         assert read(view, name, 1, 2) is None, name  # but no old measurements
     assert read(view, "ionRelayActivePower", 1) is None
     # The groups' rows stay, with their channels, but not their state.
-    assert read(view, "ionRelayGroupChannels", 1, 1) == ("string", "1,2")
+    assert read(view, "ionRelayGroupChannels", 1, 1) == ("string", "channel1,channel2")
     for name in ("ionRelayGroupOn", "ionRelayGroupMode", "ionRelayGroupModeCause", "ionRelayGroupLocked"):
         assert read(view, name, 1, 3) is None, name
 
 
 def test_a_relay_that_regrouped() -> None:
     relay = grouped_relay()
-    groups = (group(1, (1,)), group(2, (2, 3, 4), on=False))
-    channels = tuple(dataclasses.replace(c, group=1 if c.channel == 1 else 2) for c in relay.reading.channels)
-    reading = dataclasses.replace(relay.reading, channels=channels, groups=groups)
-    view = View(Snapshot(relays=[dataclasses.replace(relay, reading=reading, groups=groups)]))
-    assert [read(view, "ionRelayGroupChannels", 1, n) for n in (1, 2, 3, 4)] == [
-        ("string", "1"), ("string", "2,3,4"), None, None,
+    assert relay.reading is not None
+    groups = (group("group1", ("channel1",)), group("group2", ("channel2", "channel3", "channel4"), on=False))
+    channels = [
+        dataclasses.replace(c, group="group1" if c.channel == "channel1" else "group2")
+        for c in relay.reading.channels.values()
     ]
-    assert read(view, "ionChannelGroup", 1, 4) == ("gauge", "2")
+    reading = dataclasses.replace(relay.reading, channels=by_id(channels, "channel"), groups=by_id(groups, "group"))
+    view = View(Snapshot(relays=[dataclasses.replace(relay, reading=reading, groups=reading.groups)]))
+    assert [read(view, "ionRelayGroupChannels", 1, n) for n in (1, 2, 3, 4)] == [
+        ("string", "channel1"), ("string", "channel2,channel3,channel4"), None, None,
+    ]
+    assert read(view, "ionChannelGroup", 1, 4) == ("string", "group2")
+
+
+def _column(view: View, name: str) -> dict[tuple[int, int], str]:
+    """Every instance of a column of the channel or the group table, by (relay, row), as text."""
+    prefix = oid(name)
+    found = {}
+    for instance in view.instances:
+        if instance.oid[: len(prefix)] == prefix:
+            assert instance.type == "string", (name, instance)
+            relay, row = instance.oid[len(prefix):]
+            found[relay, row] = instance.value
+    return found
+
+
+def test_values_name_channels_and_groups_by_id() -> None:
+    """ion-lan#7: a value that names a channel or a relay group is its id, never a number. Only the rows' indexes,
+    which SNMP needs, are numbers: the number in the id."""
+    view = View(snapshot())
+    channel_names, groups_of_channels = _column(view, "ionChannelName"), _column(view, "ionChannelGroup")
+    group_names, channels_of_groups = _column(view, "ionRelayGroupName"), _column(view, "ionRelayGroupChannels")
+    # Relays 1 and 2 have four channels each; relay 1 has three groups and relay 2 one. Relay 3 has none.
+    assert (len(channel_names), len(groups_of_channels), len(group_names), len(channels_of_groups)) == (8, 8, 4, 4)
+    for (relay, row), value in channel_names.items():
+        assert value == f"channel{row}", (relay, row, value)
+    for (relay, row), value in group_names.items():
+        assert value == f"group{row}", (relay, row, value)
+    for (relay, row), value in groups_of_channels.items():
+        assert re.fullmatch(r"group[1-4]", value), (relay, row, value)
+        # The channel's group has a row, at the number in its id, which lists the channel.
+        group_row = int(value[len("group"):])
+        assert channel_names[relay, row] in channels_of_groups[relay, group_row].split(","), (relay, row, value)
+    for (relay, row), value in channels_of_groups.items():
+        assert re.fullmatch(r"channel[1-4](,channel[1-4])*", value), (relay, row, value)
+        for channel in value.split(","):  # and each channel it lists is in this group
+            assert groups_of_channels[relay, int(channel[len("channel"):])] == group_names[relay, row]
+
+
+def test_the_frequency_is_channel1s() -> None:
+    """The relay's frequency is channel1's, by id, whatever the order of the reading's mapping."""
+    relay = grouped_relay()
+    assert relay.reading is not None
+    channels = [
+        dataclasses.replace(c, frequency=49.98 if c.channel == "channel1" else 50.2)
+        for c in reversed(list(relay.reading.channels.values()))
+    ]
+    reading = dataclasses.replace(relay.reading, channels=by_id(channels, "channel"))
+    assert next(iter(reading.channels)) == "channel4"
+    view = View(Snapshot(relays=[dataclasses.replace(relay, reading=reading)]))
+    assert read(view, "ionRelayFrequency", 1) == ("gauge", "49980")
 
 
 def test_a_meter() -> None:
@@ -201,7 +265,7 @@ def test_a_meter() -> None:
     assert read(view, "ionMeterTariffEnergyExported", 1, 3) == ("counter64", "0")
     assert read(view, "ionMeterTariffName", 1, 4) is None  # the meter reported three tariffs
 
-    # While the HANblue doesn't answer, the rows stay and the measurements go.
+    # While the HANblue® doesn't answer, the rows stay and the measurements go.
     silent = dataclasses.replace(meter(), reachable=False, reading=None)
     view = View(Snapshot(meters=[silent]))
     assert read(view, "ionMeterReachable", 1) == ("integer", "2")
@@ -224,7 +288,7 @@ def test_conversions_stay_within_their_types() -> None:
 
 def test_event_counts_wrap_like_counter32() -> None:
     relay = grouped_relay()
-    relay.voltage_events[1].swell = 2**32 + 5
+    relay.voltage_events[Channel.CHANNEL1].swell = 2**32 + 5
     relay.power_ups = 7
     view = View(Snapshot(relays=[relay]))
     assert read(view, "ionChannelSwells", 1, 1) == ("counter", "5")
